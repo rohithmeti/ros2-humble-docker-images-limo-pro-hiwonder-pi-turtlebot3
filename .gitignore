@@ -1,0 +1,7 @@
+build/
+install/
+log/
+*.tar
+*.zip
+.vscode/
+.idea/
