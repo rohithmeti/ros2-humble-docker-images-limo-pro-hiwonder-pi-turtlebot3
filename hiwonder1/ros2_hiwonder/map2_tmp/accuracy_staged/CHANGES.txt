@@ -1,0 +1,2 @@
+config/nav2_controller_mppi.yaml: yaw_goal_tolerance 0.25 -> 0.6  (1x)
+config/nav2_controller_mppi.yaml: vx_min -0.15 -> 0.0  (1x)

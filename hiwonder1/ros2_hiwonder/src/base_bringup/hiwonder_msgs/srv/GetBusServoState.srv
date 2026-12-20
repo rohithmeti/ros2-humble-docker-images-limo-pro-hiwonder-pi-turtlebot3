@@ -1,0 +1,4 @@
+hiwonder_msgs/GetBusServoCmd[] cmd
+---
+bool success
+hiwonder_msgs/BusServoState[] state

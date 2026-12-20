@@ -1,0 +1,3 @@
+container /hiwonder_1 image hiwonder1 net host privileged true restart no
+binds ["/dev:/dev"]
+devices []

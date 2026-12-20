@@ -1,0 +1,4 @@
+hiwonder_msgs/GetPWMServoCmd[] cmd
+---
+bool success
+hiwonder_msgs/PWMServoState[] state
