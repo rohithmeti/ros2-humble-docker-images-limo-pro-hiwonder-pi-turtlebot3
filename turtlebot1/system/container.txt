@@ -1,0 +1,3 @@
+container /turtlebot3_core image turtlebot3_humble:latest net host privileged true restart unless-stopped
+binds ["/tmp/.X11-unix:/tmp/.X11-unix:rw","/dev:/dev"]
+devices []

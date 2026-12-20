@@ -1,0 +1,37 @@
+# Robot side of the VDA 5050 link for hiwonder2. ROS names = the robot's existing topics (read/called, never changed).
+robot:
+  name: "hiwonder2"                       # ROS namespace
+  manufacturer: "Hiwonder"               # VDA 5050 identity -> MQTT uagv/v2/Hiwonder/hiwonder2/...
+  serial_number: "hiwonder2"
+  fleet: "hiwonder_fleet"                      # RMF fleet: heartbeat fms/v1/heartbeat/hiwonder_fleet -> local /rmf_fleet_heartbeat
+  base_frame: "hiwonder2_base_footprint"                 # TF map -> base_frame = agvPosition
+  map_id: "L1"
+  battery: {topic: "/hiwonder2/battery_status", type: "uint16_mv", empty_v: 6.9, full_v: 8.4}
+
+ros:
+  map_frame: "map"
+  nav_action: "/hiwonder2/navigate_to_pose"
+  amcl_topic: "/hiwonder2/amcl_pose"
+  odom_topic: "/hiwonder2/odom"
+  initialpose_topic: "/hiwonder2/initialpose"
+  heartbeat_topic: "/rmf_fleet_heartbeat"
+  relay_heartbeat: true            # republish the laptop heartbeat locally (keeps rmf_watchdog.py working)
+
+mqtt:
+  host: "LAPTOP_IP"            # broker on the laptop
+  port: 1883
+  keepalive_s: 5
+
+rates:
+  visualization_hz: 5.0            # pose + velocity
+  visualization_idle_hz: 2.5       # when idle (no order, not moving) - saves Wi-Fi
+  state_period_s: 1.0              # full state (also sent at once on every event)
+  pose_max_age_s: 1.0              # TF older than this -> positionInitialized false
+  data_max_age_s: 5.0              # battery / jack older than this -> treated as unknown
+
+buzzer:                            # obstacle_buzzer node (2026-10-28): alert while on a Nav2 goal and blocked
+  enabled: true
+  backend: hiwonder                    # limo = USB speaker (buzzer + "Move away!"), hiwonder = board buzzer, turtlebot = OpenCR
+  stop_distance_m: 0.45            # obstacle closer than this to the robot centre ...
+  cone_deg: 30                     # ... within +- this angle of the travel direction
+  clear_s: 0.5                     # continuous alarm while blocked; stops 0.5 s after the path is clear
