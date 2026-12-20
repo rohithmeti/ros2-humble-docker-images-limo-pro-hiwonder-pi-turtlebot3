@@ -1,0 +1,17 @@
+docker rm limo_humble
+docker run -it --network=host \
+  -v /dev:/dev \
+  --privileged \
+  --device-cgroup-rule="a *:* rmw" \
+  -v ~/agx_humble_ws:/workspace \
+  -w /workspace \
+  --name limo_humble \
+  limo_ros2:humble \
+  bash
+
+
+
+
+
+docker start limo_humble
+docker exec -it limo_humble bash

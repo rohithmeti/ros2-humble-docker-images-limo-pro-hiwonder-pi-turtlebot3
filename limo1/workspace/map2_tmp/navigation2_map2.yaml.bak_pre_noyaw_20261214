@@ -1,0 +1,364 @@
+amcl:
+  ros__parameters:
+    # set_initial_pose MUST stay true on this robot. Tested with false: AMCL then
+    # publishes no map -> limo1_odom TF until it receives an initialpose, so the
+    # 'map' frame does not exist, the local costmap's KeepoutFilter cannot transform
+    # limo1_odom -> map, and the nav2 lifecycle never reaches ACTIVE (947 errors).
+    #
+    # The pose below is a PLACEHOLDER and is almost certainly not where the robot
+    # physically boots. Replace x/y/yaw with the real dock pose when known.
+    # Mitigation: recovery_alpha_slow/fast are now enabled (were 0.0 = disabled), so
+    # AMCL can for the first time escape a wrong initial pose on its own once the
+    # robot starts moving. Previously a wrong initial pose was permanent.
+    set_initial_pose: true
+    initial_pose:
+      x: 0.0
+      y: -0.2
+      z: 0.0
+      yaw: -1.99   # TEMP map2: limo1 dock 1 = map origin, parked facing -114 deg (scan fit 98.8 %)
+    use_sim_time: false
+    alpha1: 0.15
+    alpha2: 0.15
+    alpha3: 0.15
+    alpha4: 0.15
+    alpha5: 0.1
+    base_frame_id: limo1_base_link
+    beam_skip_distance: 0.5
+    beam_skip_error_threshold: 0.9
+    beam_skip_threshold: 0.3
+    do_beamskip: false
+    global_frame_id: map
+    lambda_short: 0.1
+    laser_likelihood_max_dist: 2.0
+    laser_max_range: 30.0
+    laser_min_range: -1.0
+    laser_model_type: likelihood_field
+    max_beams: 360
+    max_particles: 3000
+    min_particles: 500
+    odom_frame_id: limo1_odom
+    pf_err: 0.05
+    pf_z: 0.99
+    recovery_alpha_fast: 0.1
+    recovery_alpha_slow: 0.001
+    resample_interval: 1
+    robot_model_type: nav2_amcl::DifferentialMotionModel
+    save_pose_rate: 0.5
+    sigma_hit: 0.15
+    tf_broadcast: true
+    transform_tolerance: 0.3
+    update_min_a: 0.05
+    update_min_d: 0.05
+    z_hit: 0.9
+    z_max: 0.05
+    z_rand: 0.1
+    z_short: 0.05
+    scan_topic: /limo1/scan
+    # NOTE: 'odom_topic' is NOT a valid nav2_amcl parameter and was silently ignored.
+    # AMCL derives motion from the limo1_odom -> limo1_base_link TF, which the EKF
+    # publishes. The intent (use filtered odometry) is already satisfied via that TF.
+amcl_map_client:
+  ros__parameters:
+    use_sim_time: false
+amcl_rclcpp_node:
+  ros__parameters:
+    use_sim_time: false
+bt_navigator:
+  ros__parameters:
+    use_sim_time: false
+    global_frame: map
+    robot_base_frame: limo1_base_link
+    odom_topic: /limo1/odometry/filtered
+    default_bt_xml_filename: navigate_to_pose_w_replanning_and_recovery.xml
+    bt_loop_duration: 10
+    default_server_timeout: 1000   # 2026-09-30: was 20 ms - under Zenoh the BT timed out ACKs of spin/wait/backup/clear_costmap and aborted the goal instead of recovering
+    enable_groot_monitoring: true
+    groot_zmq_publisher_port: 1666
+    groot_zmq_server_port: 1667
+bt_navigator_rclcpp_node:
+  ros__parameters:
+    use_sim_time: false
+controller_server:
+  ros__parameters:
+    use_sim_time: false
+    odom_topic: /limo1/odometry/filtered
+    controller_frequency: 10.0
+    min_x_velocity_threshold: 0.001
+    min_y_velocity_threshold: 0.5
+    min_theta_velocity_threshold: 0.001
+    failure_tolerance: 0.3
+    progress_checker_plugin: progress_checker
+    goal_checker_plugins:
+    - goal_checker
+    controller_plugins:
+    - FollowPath
+    progress_checker:
+      plugin: nav2_controller::SimpleProgressChecker
+      required_movement_radius: 0.25
+      movement_time_allowance: 15.0
+    general_goal_checker:
+      stateful: false
+      plugin: nav2_controller::SimpleGoalChecker
+      xy_goal_tolerance: 0.25
+      yaw_goal_tolerance: 0.25
+    FollowPath:
+      plugin: nav2_mppi_controller::MPPIController
+      time_steps: 30
+      model_dt: 0.1
+      batch_size: 2000
+      vx_std: 0.2
+      vy_std: 0.0
+      wz_std: 0.3   # tune 2026-12-14 (was 0.4): less weaving on straight lanes
+      vx_max: 0.25
+      vx_min: 0.0   # tune 2026-12-14 (was -0.15): no reversing wiggle at nodes
+      vy_max: 0.0
+      wz_max: 0.8
+      iteration_count: 1
+      prune_distance: 1.5
+      transform_tolerance: 0.2
+      temperature: 0.3
+      gamma: 0.015
+      motion_model: DiffDrive
+      visualize: false
+      reset_period: 1.0
+      critics:
+      - ConstraintCritic
+      - CostCritic
+      - GoalCritic
+      - GoalAngleCritic
+      - PathAlignCritic
+      - PathFollowCritic
+      - PathAngleCritic
+      - PreferForwardCritic
+      ConstraintCritic.enabled: true
+      ConstraintCritic.cost_power: 1
+      ConstraintCritic.cost_weight: 4.0
+      CostCritic.enabled: true
+      CostCritic.cost_power: 1
+      CostCritic.cost_weight: 3.81
+      CostCritic.critical_cost: 300.0
+      CostCritic.consider_footprint: false
+      CostCritic.collision_cost: 1000000.0
+      GoalCritic.enabled: true
+      GoalCritic.cost_power: 1
+      GoalCritic.cost_weight: 5.0
+      GoalCritic.threshold_to_consider: 1.0
+      GoalAngleCritic.enabled: true
+      GoalAngleCritic.cost_power: 1
+      GoalAngleCritic.cost_weight: 3.0
+      GoalAngleCritic.threshold_to_consider: 0.4
+      PathAlignCritic.enabled: true
+      PathAlignCritic.cost_power: 1
+      PathAlignCritic.cost_weight: 14.0
+      PathAlignCritic.max_path_occupancy_ratio: 0.05
+      PathAlignCritic.trajectory_point_step: 4
+      PathAlignCritic.threshold_to_consider: 0.4
+      PathAlignCritic.offset_from_furthest: 20
+      PathFollowCritic.enabled: true
+      PathFollowCritic.cost_power: 1
+      PathFollowCritic.cost_weight: 5.0
+      PathFollowCritic.offset_from_furthest: 5
+      PathFollowCritic.threshold_to_consider: 1.4
+      PathAngleCritic.enabled: true
+      PathAngleCritic.cost_power: 1
+      PathAngleCritic.cost_weight: 2.0
+      PathAngleCritic.offset_from_furthest: 4
+      PathAngleCritic.threshold_to_consider: 0.4
+      PathAngleCritic.max_angle_to_furthest: 1.0
+      PathAngleCritic.forward_preference: true
+      PreferForwardCritic.enabled: true
+      PreferForwardCritic.cost_power: 1
+      PreferForwardCritic.cost_weight: 5.0
+      PreferForwardCritic.threshold_to_consider: 0.4
+    goal_checker:
+      plugin: nav2_controller::SimpleGoalChecker
+      xy_goal_tolerance: 0.08   # tune 2026-12-14 (was 0.15): robots stopped up to the tolerance short of RMF nodes
+      yaw_goal_tolerance: 0.6   # tune 2026-12-14 (was 0.25): less turning on the spot at every RMF node
+      stateful: true   # tune 2026-12-14 (was false): keep the position once reached, then turn
+controller_server_rclcpp_node:
+  ros__parameters:
+    use_sim_time: false
+local_costmap:
+  local_costmap:
+    ros__parameters:
+      update_frequency: 10.0
+      publish_frequency: 2.0
+      global_frame: limo1_odom
+      robot_base_frame: limo1_base_link
+      use_sim_time: false
+      rolling_window: true
+      width: 3
+      height: 3
+      resolution: 0.05
+      robot_radius: 0.1
+      plugins:
+      - obstacle_layer
+      - inflation_layer
+      filters:
+      - keepout_filter
+      keepout_filter:
+        plugin: nav2_costmap_2d::KeepoutFilter
+        enabled: true
+        filter_info_topic: /limo1/costmap_filter_info
+      inflation_layer:
+        plugin: nav2_costmap_2d::InflationLayer
+        cost_scaling_factor: 3.0
+        inflation_radius: 0.25
+      obstacle_layer:
+        plugin: nav2_costmap_2d::ObstacleLayer
+        enabled: true
+        observation_sources: scan scan2
+        scan:
+          topic: /limo1/scan
+          max_obstacle_height: 2.0
+          clearing: true
+          marking: true
+          data_type: LaserScan
+          raytrace_max_range: 25.0
+          raytrace_min_range: 0.0
+          obstacle_max_range: 20.0
+          obstacle_min_range: 0.15
+        scan2:   # TEMP map2 2026-12-13: small built-in lidar (~6 Hz, 12 m)
+          topic: /limo1/scan2
+          max_obstacle_height: 2.0
+          clearing: true
+          marking: true
+          data_type: LaserScan
+          raytrace_max_range: 8.0
+          raytrace_min_range: 0.0
+          obstacle_max_range: 6.0
+          obstacle_min_range: 0.25
+      static_layer:
+        map_subscribe_transient_local: true
+      always_send_full_costmap: true
+  local_costmap_client:
+    ros__parameters:
+      use_sim_time: false
+  local_costmap_rclcpp_node:
+    ros__parameters:
+      use_sim_time: false
+global_costmap:
+  global_costmap:
+    ros__parameters:
+      update_frequency: 1.0
+      publish_frequency: 1.0
+      global_frame: map
+      robot_base_frame: limo1_base_link
+      use_sim_time: false
+      robot_radius: 0.1
+      resolution: 0.05
+      track_unknown_space: true
+      plugins:
+      - static_layer
+      - obstacle_layer
+      - inflation_layer
+      filters:
+      - keepout_filter
+      keepout_filter:
+        plugin: nav2_costmap_2d::KeepoutFilter
+        enabled: true
+        filter_info_topic: /limo1/costmap_filter_info
+      obstacle_layer:
+        plugin: nav2_costmap_2d::ObstacleLayer
+        enabled: true
+        observation_sources: scan scan2
+        scan:
+          topic: /limo1/scan
+          max_obstacle_height: 2.0
+          clearing: true
+          marking: true
+          data_type: LaserScan
+          raytrace_max_range: 25.0
+          raytrace_min_range: 0.0
+          obstacle_max_range: 20.0
+          obstacle_min_range: 0.15
+        scan2:   # TEMP map2 2026-12-13: small built-in lidar (~6 Hz, 12 m)
+          topic: /limo1/scan2
+          max_obstacle_height: 2.0
+          clearing: true
+          marking: true
+          data_type: LaserScan
+          raytrace_max_range: 8.0
+          raytrace_min_range: 0.0
+          obstacle_max_range: 6.0
+          obstacle_min_range: 0.25
+      static_layer:
+        plugin: nav2_costmap_2d::StaticLayer
+        map_subscribe_transient_local: true
+      inflation_layer:
+        plugin: nav2_costmap_2d::InflationLayer
+        cost_scaling_factor: 3.0
+        inflation_radius: 0.25
+      always_send_full_costmap: false
+  global_costmap_client:
+    ros__parameters:
+      use_sim_time: false
+  global_costmap_rclcpp_node:
+    ros__parameters:
+      use_sim_time: false
+map_server:
+  ros__parameters:
+    use_sim_time: false
+    yaml_filename: map.yaml
+map_saver:
+  ros__parameters:
+    use_sim_time: false
+    save_map_timeout: 5.0
+    free_thresh_default: 0.25
+    occupied_thresh_default: 0.65
+    map_subscribe_transient_local: true
+planner_server:
+  ros__parameters:
+    expected_planner_frequency: 10.0
+    use_sim_time: false
+    planner_plugins:
+    - GridBased
+    GridBased:
+      plugin: nav2_navfn_planner/NavfnPlanner
+      tolerance: 0.5
+      use_astar: true
+      allow_unknown: true
+planner_server_rclcpp_node:
+  ros__parameters:
+    use_sim_time: false
+robot_state_publisher:
+  ros__parameters:
+    use_sim_time: false
+waypoint_follower:
+  ros__parameters:
+    loop_rate: 2000
+    stop_on_failure: false
+    waypoint_task_executor_plugin: wait_at_waypoint
+    wait_at_waypoint:
+      plugin: nav2_waypoint_follower::WaitAtWaypoint
+      enabled: true
+      waypoint_pause_duration: 200
+behavior_server:
+  ros__parameters:
+    rotational_acc_lim: 0.8
+    max_rotational_vel: 0.8
+    min_rotational_vel: 0.2
+    global_frame: limo1_odom
+    robot_base_frame: limo1_base_link
+
+velocity_smoother:
+  ros__parameters:
+    use_sim_time: false
+    smoothing_frequency: 20.0
+    scale_velocities: false
+    feedback: "OPEN_LOOP"
+    # Match the MPPI limits exactly (vx_max 0.25, vx_min -0.15, wz_max 0.8) so the
+    # smoother cannot command beyond what the controller planned.
+    max_velocity: [0.25, 0.0, 0.8]
+    min_velocity: [-0.15, 0.0, -0.8]
+    # Gentle accelerations: prevents wheel slip on the 4.8 kg Limo Pro (4x14.4 W hub
+    # motors, 200 mm wheelbase). Angular 0.5 rad/s^2 is the value validated in this
+    # project's own Phase 1 tuning notes; nav2's default 3.2 was flagged there as
+    # "16x too high" and it had silently returned because this block was missing.
+    max_accel: [0.5, 0.0, 0.5]
+    max_decel: [-0.5, 0.0, -0.5]
+    # Only used in CLOSED_LOOP, but point it at the filtered odom, not raw.
+    odom_topic: "/limo1/odometry/filtered"
+    odom_duration: 0.1
+    deadband_velocity: [0.0, 0.0, 0.0]
+    velocity_timeout: 1.0
