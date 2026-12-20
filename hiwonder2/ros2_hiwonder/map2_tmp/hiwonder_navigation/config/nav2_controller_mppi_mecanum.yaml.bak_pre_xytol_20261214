@@ -1,0 +1,208 @@
+NS_PREFIX/controller_server:
+  ros__parameters:
+    # MPPI for the Hiwonder MentorPi (2026-09-13). Ported from the Limo fleet's
+    # tuned nav2_mppi_controller config, adapted for a mecanum chassis and this
+    # robot's speeds. Replaces DWB, which cut the west->south corner out of the
+    # dock line toward the neighbouring docked robot.
+    #
+    # TOLERANCE STACK (must hold, RMF side depends on it):
+    #   Nav2 xy_goal_tolerance 0.20  <  RMF merge 0.30  <  adapter GATE_M 0.40
+    use_sim_time: False
+    odom_topic: /NS_PREFIX/odom          # EKF output on this robot (not odom_raw)
+    controller_frequency: 20.0  # tune 2026-09-29 (was 10.0)
+    min_x_velocity_threshold: 0.001
+    # Squash any residual sideways command. vy is disabled below; this makes
+    # sure a numerically tiny vy from the optimiser never reaches the wheels.
+    min_y_velocity_threshold: 0.001
+    min_theta_velocity_threshold: 0.001
+    failure_tolerance: 0.3
+    progress_checker_plugin: "progress_checker"
+    goal_checker_plugins: ["general_goal_checker"]
+    controller_plugins: ["FollowPath"]
+
+    progress_checker:
+      plugin: "nav2_controller::SimpleProgressChecker"
+      # 2026-09-14: was 0.5 / 10.0 (Nav2 default). Rotation does not count as progress,
+      # so a turn-in-place (vx_min 0.0) plus a short hop tripped "Failed to make
+      # progress" mid-run (hiwonder2 dock return, 13 s). 0.25 m in 15 s still aborts a
+      # truly stuck robot.
+      required_movement_radius: 0.25
+      movement_time_allowance: 15.0
+    general_goal_checker:
+      stateful: false
+      plugin: "nav2_controller::SimpleGoalChecker"
+      # 2026-09-14: 0.20 -> 0.25. Reversing to a goal with a lateral offset stopped 0.215 m
+      # short and stalled (MPPI local minimum). Still below RMF merge 0.30 < GATE_M 0.40.
+      xy_goal_tolerance: 0.25
+      # 2026-09-28: HEADING LOCK. wz is now hard-clamped to 0 (see wz_max below), so the
+      # robot physically cannot rotate to satisfy a goal yaw that differs from whatever
+      # it's currently holding. 3.1 (~pi) makes goal completion depend on xy_goal_tolerance
+      # only - any caller (RMF included) can keep sending its usual goal orientation and
+      # it will simply be ignored rather than stalling the goal checker forever.
+      yaw_goal_tolerance: 3.1
+
+    FollowPath:
+      plugin: "nav2_mppi_controller::MPPIController"
+      # 30 x 0.1 s = 3.0 s horizon = 0.9 m at vx_max. The local costmap is 5x5 m
+      # (+-2.5 m), so rollouts stay well inside sensed space. The old draft's
+      # 56 x 0.05 s was the value the Limo tuning threw out.
+      time_steps: 40  # tune 2026-09-29 (was 30)
+      model_dt: 0.05  # tune 2026-09-29 (was 0.1)
+      # 2026-09-28: 2000 -> 1500 rollouts x 30 steps = 45k points/cycle at 10 Hz.
+      # This is the "drop to 1500 if saturated" the original comment anticipated -
+      # confirmed live: with nav2 (this MPPI container + AMCL) running alongside
+      # bringup, the LD19 driver's serial-read thread started missing its read
+      # deadline ("get ldlidar data is time out") ~5 min in and stayed intermittent
+      # for ~12 min. Isolation test (bringup alone, no nav2) ran 3+ min with 0
+      # timeouts, scan locked at 10.000 Hz, CPU 92% idle - confirming it's nav2
+      # CPU contention on this 4-core Pi 5, not a lidar/cable fault.
+      batch_size: 1000  # tune 2026-09-29 (was 1500)
+      vx_std: 0.2
+      vy_std: 0.20           # enabled sideways sampling for Mecanum
+      # 2026-09-28: DO NOT set this to 0.0. Humble MPPI (1.1.20) with motion_model
+      # "Omni" adds a holonomic regularization term gamma/std^2 per control axis;
+      # std==0 on ANY of vx_std/vy_std/wz_std divides by zero and NaNs the whole
+      # softmax (this is the exact bug already documented below for vy_std, and it
+      # applies identically to wz_std). Rotation is locked to zero via wz_max/wz_min
+      # (hard bounds on the output), NOT via wz_std (the sampling variance) - keeping
+      # wz_std nonzero costs a little wasted rollout diversity but keeps the solver
+      # numerically sane.
+      wz_std: 0.4
+      # Speeds: down from DWB's 0.35 / 1.0. Gentler in the dock line where
+      # neighbours are 1 m apart; RMF fleet config limits must match these.
+      vx_max: 0.40  # 2026-10-28 user: more momentum over tile grooves (was 0.30)
+      # 2026-09-28: HEADING LOCK profile - was -0.15 (short-reverse-only, tuned
+      # for a robot that could still turn around). With wz forced to 0 below, the
+      # robot can NEVER turn to face a goal; reverse is now a primary travel mode
+      # whenever a goal lies behind the locked heading, not just a last resort near
+      # the goal. Made symmetric with vx_max so reverse isn't artificially crippled.
+      vx_min: -0.30
+      # Omni model because the chassis IS mecanum and AMCL runs OmniMotionModel.
+      # Strafing (vy) is enabled for navigation - odometry gained sideways
+      # integration on 2026-09-13 and has been running live since without NaNs.
+      vy_max: 0.30  # 2026-10-28 (was 0.25)
+      vy_min: -0.30  # 2026-10-28 (was -0.25)
+      # 2026-09-28: HEADING LOCK. 0.8 -> 0.0. This is the actual mechanism that
+      # keeps the AMR's orientation fixed "all the time": MPPI's sampled wz noise
+      # still exists (wz_std above), but every rollout's angular command is clamped
+      # into [-wz_max, wz_max] = [0, 0], so no trajectory - and therefore no final
+      # commanded velocity - can ever contain rotation. Reaching any goal must come
+      # entirely from vx/vy. Robot holds ~0 rad (facing +map-X) - that is the
+      # orientation this locks to.
+      #
+      # 2026-09-28: briefly tried a Y-axis variant (rotated ~90deg, initial_pose
+      # yaw -1.69 in nav2_params_mecanum.yaml) - REVERTED per operator request,
+      # X-axis lock was already working well. Robot physically rotated back to
+      # ~0 rad before this config went live again. To lock to the Y axis instead:
+      # re-localize/rotate the robot to yaw +-pi/2 first, bringup-only with nav2's
+      # controller/smoother not in the cmd_vel path (wz==0 means Nav2 itself cannot
+      # turn the robot once this stack is running), THEN start this stack.
+      wz_max: 0.0
+      iteration_count: 1
+      prune_distance: 1.5
+      transform_tolerance: 0.2
+      temperature: 0.3
+      gamma: 0.015
+      # 2026-09-14 ROOT CAUSE (historical) of the dock-exit collisions and the "turn
+      # hard and drive" behaviour seen on BOTH robots: with motion_model "Omni" and
+      # vy_std 0.0, Humble MPPI (1.1.20) adds a holonomic cost term gamma/vy_std^2 *
+      # sum(vy*noise_vy) = inf*0 = NaN to EVERY trajectory. The softmax collapses and
+      # the clipped controls land on the bounds (vx=vx_max, wz=wz_max), regardless of
+      # the critics (verified by disabling each critic in turn - output identical).
+      # STATUS 2026-09-28: strafing IS NOW ENABLED (vy_std/vy_max/vy_min above are
+      # all nonzero) - this is what fixes the div-by-zero, and it has been running
+      # live since 2026-09-13 with 0 NaNs observed. The general rule this bug taught
+      # us: under motion_model "Omni", never set vx_std/vy_std/wz_std literally to
+      # 0.0; clamp an axis to zero motion via its *_max/*_min bounds instead (see
+      # wz_max above for the heading-lock application of this).
+      motion_model: "Omni"
+      visualize: False
+      reset_period: 1.0
+      TrajectoryVisualizer:
+        trajectory_step: 5
+        time_step: 3
+      critics:
+        - "ConstraintCritic"
+        - "CostCritic"
+        - "GoalCritic"
+        - "GoalAngleCritic"
+        - "PathAlignCritic"
+        - "PathFollowCritic"
+        - "PathAngleCritic"
+        - "PreferForwardCritic"
+      ConstraintCritic:
+        enabled: True
+        cost_power: 1
+        cost_weight: 4.0
+      CostCritic:
+        enabled: True
+        cost_power: 1
+        cost_weight: 3.81
+        critical_cost: 300.0
+        # consider_footprint MUST be False here: these costmaps define the robot
+        # with robot_radius (a circle), not a footprint polygon, and nav2 1.1.20's
+        # MPPI hard-fails on that combination ("Considering footprint in
+        # collision checking but no robot footprint provided in the costmap"),
+        # killing controller_server and the whole nav2 container. The Limo's
+        # 1.1.14 source build tolerated it; this apt build does not. With False,
+        # MPPI checks the inscribed radius, which is still lethal-aware.
+        # Any lethal contact is effectively infinite cost.
+        consider_footprint: False
+        collision_cost: 1000000.0
+        near_goal_distance: 0.5
+      GoalCritic:
+        enabled: True
+        cost_power: 1
+        cost_weight: 5.0
+        threshold_to_consider: 1.0
+      GoalAngleCritic:
+        # 2026-09-28: HEADING LOCK - disabled. wz is hard-clamped to 0 (wz_max
+        # above), so the robot cannot act on this critic's gradient at all; left
+        # enabled it only adds noise to the softmax over yaw_goal_tolerance=3.1,
+        # which no longer means anything either.
+        enabled: False
+        cost_power: 1
+        cost_weight: 3.0
+        threshold_to_consider: 0.4
+      PathAlignCritic:
+        enabled: True
+        cost_power: 1
+        cost_weight: 14.0
+        max_path_occupancy_ratio: 0.05
+        trajectory_point_step: 4
+        threshold_to_consider: 0.4
+        offset_from_furthest: 20
+        use_path_orientations: false
+      PathFollowCritic:
+        enabled: True
+        cost_power: 1
+        cost_weight: 5.0
+        offset_from_furthest: 5
+        threshold_to_consider: 0.4
+      PathAngleCritic:
+        # 2026-09-28: HEADING LOCK - disabled, same reason as GoalAngleCritic:
+        # penalizes body-yaw vs. path-segment angle, but body-yaw cannot move.
+        enabled: False
+        cost_power: 1
+        cost_weight: 2.0
+        offset_from_furthest: 4
+        threshold_to_consider: 0.4
+        max_angle_to_furthest: 1.0
+        mode: 0
+      PreferForwardCritic:
+        # 2026-09-28: HEADING LOCK - disabled. This critic penalizes any velocity
+        # that isn't along the body's +X axis, which was the right bias when the
+        # robot could turn to face its goal. With wz clamped to 0, "forward" has
+        # no privileged meaning any more - the robot must be equally willing to
+        # reverse (goal behind the locked heading) or strafe (goal to the side)
+        # since turning to face the goal is no longer an option. Leaving this on
+        # would fight the optimizer into always preferring vx>0 even when a
+        # reverse or lateral move is objectively shorter/safer.
+        enabled: False
+        cost_power: 1
+        cost_weight: 1.5
+        threshold_to_consider: 0.4
+
+NS_PREFIX/controller_server_rclcpp_node:
+  ros__parameters:
+    use_sim_time: False

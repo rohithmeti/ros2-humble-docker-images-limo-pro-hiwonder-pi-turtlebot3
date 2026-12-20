@@ -1,0 +1,1 @@
+launch/navigation_mecanum.launch.py: smoother output cmd_vel -> cmd_vel_hold_in; + heading_hold.py (lock -19.5 deg, kp 1.0, |wz|<=0.3, only while driving)

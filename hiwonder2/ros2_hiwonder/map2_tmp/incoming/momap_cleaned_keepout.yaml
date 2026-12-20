@@ -1,0 +1,14 @@
+image: momap_cleaned_keepout.pgm
+mode: raw
+resolution: 0.05
+origin:
+  - -9.63
+  - -19.5
+  - 0
+negate: 0
+occupied_thresh: 0.65
+free_thresh: 0.25
+gyropalm_keepout:
+  behavior: soft_avoidance
+  max_occupancy: 99
+  humble_max_cost: 251

@@ -1,0 +1,40 @@
+<!--
+  2026-09-28 HEADING LOCK variant for the Hiwonder MentorPi Mecanum stack.
+  Based on the stock nav2_bt_navigator navigate_to_pose_w_replanning_and_recovery.xml.
+  Only change: the RecoveryActions RoundRobin's <Spin .../> branch is replaced with
+  <DriveOnHeading .../>. Spin physically rotates the robot, which breaks the
+  heading-lock guarantee (wz clamped to 0 in MPPI/velocity_smoother). DriveOnHeading
+  is a short straight-line nudge (dist 0.15 m along the current locked heading) and
+  is orientation-safe. Do not add Spin back to this file without also removing the
+  wz=0 lock in nav2_controller_mppi_mecanum.yaml and the velocity_smoother.
+-->
+<root main_tree_to_execute="MainTree">
+  <BehaviorTree ID="MainTree">
+    <RecoveryNode number_of_retries="6" name="NavigateRecovery">
+      <PipelineSequence name="NavigateWithReplanning">
+        <RateController hz="1.0">
+          <RecoveryNode number_of_retries="1" name="ComputePathToPose">
+            <ComputePathToPose goal="{goal}" path="{path}" planner_id="GridBased"/>
+            <ClearEntireCostmap name="ClearGlobalCostmap-Context" service_name="global_costmap/clear_entirely_global_costmap"/>
+          </RecoveryNode>
+        </RateController>
+        <RecoveryNode number_of_retries="1" name="FollowPath">
+          <FollowPath path="{path}" controller_id="FollowPath"/>
+          <ClearEntireCostmap name="ClearLocalCostmap-Context" service_name="local_costmap/clear_entirely_local_costmap"/>
+        </RecoveryNode>
+      </PipelineSequence>
+      <ReactiveFallback name="RecoveryFallback">
+        <GoalUpdated/>
+        <RoundRobin name="RecoveryActions">
+          <Sequence name="ClearingActions">
+            <ClearEntireCostmap name="ClearLocalCostmap-Subtree" service_name="local_costmap/clear_entirely_local_costmap"/>
+            <ClearEntireCostmap name="ClearGlobalCostmap-Subtree" service_name="global_costmap/clear_entirely_global_costmap"/>
+          </Sequence>
+          <DriveOnHeading dist_to_travel="0.15" speed="0.05" time_allowance="8"/>
+          <Wait wait_duration="5"/>
+          <BackUp backup_dist="0.30" backup_speed="0.05"/>
+        </RoundRobin>
+      </ReactiveFallback>
+    </RecoveryNode>
+  </BehaviorTree>
+</root>
