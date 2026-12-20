@@ -1,0 +1,30 @@
+== 1/2 dock under the shelf
+== shelf_stage (dry_run=false)
+[INFO] [1794777749.204689088] [limo2.shelf_stage]: shelf_stage up (LIVE), log /tmp/stage_20261116_025229.csv
+[INFO] [1794777751.612062784] [limo2.shelf_stage]: coarse target: robot is s -1.312 e -0.117 psi +2.9 deg from it; coarse spacing 0.445; leg clearance 1.26 m
+[INFO] [1794777751.615184032] [limo2.shelf_stage]: plan: turn +8 deg, forward 0.643 m, turn to shelf axis (-2.9 deg from now)
+[INFO] [1794777766.459743520] [limo2.shelf_stage]: refine 1: fine yaw error +9.3 deg -> rotating in place
+[ERROR] [1794777784.010756288] [limo2.shelf_stage]: ABORT: fine re-lock not stable within 15 s (finder {"mode": "NO_SHELF", "tags": 1, "visible": [22], "rejects": 165, "dropped": 1, "spacing": 0.418, "tag_lag": 0.55, "tf_age": 0.019, "coarse": {"ok": false, "n": 0, "rejects": 0, "spacing": 0.414}})
+RESULT: ABORT fine re-lock not stable within 15 s (finder {"mode": "NO_SHELF", "tags": 1, "visible": [22], "rejects": 165, "dropped": 1, "spacing": 0.418, "tag_lag": 0.55, "tf_age": 0.019, "coarse": {"ok": false, "n": 0, "rejects": 0, "spacing": 0.414}})
+Exception in thread Thread-1 (run_func):
+Traceback (most recent call last):
+  File "/usr/lib/python3.10/threading.py", line 1016, in _bootstrap_inner
+    self.run()
+  File "/usr/lib/python3.10/threading.py", line 953, in run
+    self._target(*self._args, **self._kwargs)
+  File "/opt/ros/humble/lib/python3.10/site-packages/tf2_ros/transform_listener.py", line 95, in run_func
+    self.executor.spin()
+  File "/opt/ros/humble/local/lib/python3.10/dist-packages/rclpy/executors.py", line 294, in spin
+    self.spin_once()
+  File "/opt/ros/humble/local/lib/python3.10/dist-packages/rclpy/executors.py", line 751, in spin_once
+    self._spin_once_impl(timeout_sec)
+  File "/opt/ros/humble/local/lib/python3.10/dist-packages/rclpy/executors.py", line 740, in _spin_once_impl
+    handler, entity, node = self.wait_for_ready_callbacks(timeout_sec=timeout_sec)
+  File "/opt/ros/humble/local/lib/python3.10/dist-packages/rclpy/executors.py", line 723, in wait_for_ready_callbacks
+    return next(self._cb_iter)
+  File "/opt/ros/humble/local/lib/python3.10/dist-packages/rclpy/executors.py", line 624, in _wait_for_ready_callbacks
+    raise ExternalShutdownException()
+rclpy.executors.ExternalShutdownException
+[ros2run]: Process exited with failure 1
+== staging did not finish - docking NOT started
+== docking did NOT finish (rc 1) - jack NOT raised

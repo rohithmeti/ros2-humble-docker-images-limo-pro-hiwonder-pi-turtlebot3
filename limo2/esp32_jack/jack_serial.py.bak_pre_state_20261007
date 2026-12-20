@@ -1,0 +1,311 @@
+#!/usr/bin/env python3
+"""jack_serial.py - drive limo2's screw-jack motor (ESP32 + BTS7960) over USB serial.
+
+EXPERIMENTAL, 2026-10-06. Plain serial on purpose: micro-ROS needs XRCE-DDS, the fleet
+runs rmw_zenoh, so the ESP32 is a dumb serial device and this file is the bridge.
+Firmware protocol: esp32_jack_firmware.ino (v2).
+
+One-shot (each call opens the port, which reboots most ESP32 boards first):
+    python3 jack_serial.py cw  --secs 2 --duty 60      # clockwise 2 s at 60 % PWM
+    python3 jack_serial.py ccw --secs 1.5              # anticlockwise 1.5 s at 80 %
+    python3 jack_serial.py cw  --secs 0                # until Ctrl+C (ESP32 caps at 10 s)
+    python3 jack_serial.py on | off                    # jack up / down: cw / ccw 2 s
+    python3 jack_serial.py status | stop | ping | ports
+    add --invert to swap CW/CCW if the motor is wired the other way round
+
+Interactive (port stays open: speed changes and STOP work while the motor runs):
+    python3 jack_serial.py interactive
+      cw 2 60  | ccw 1.5 | cw 0 40 (until stop) | speed 30 | stop | status | ping | help | q
+
+Port: auto = the only CP2102 (10c4:ea60) not on limo2's lidar socket 1-2.4; it refuses to
+open whatever /dev/ydlidar points to. Override with --port /dev/ttyUSBx.
+
+Library (for the RMF dispenser/ingestor handler node later):
+    from jack_serial import Esp32Jack
+    with Esp32Jack() as jack:
+        jack.cw(2.0, duty=70)     # blocks until DONE, raises JackError on any failure
+"""
+
+import argparse
+import os
+import sys
+import threading
+import time
+
+import serial
+from serial.tools import list_ports
+
+CP2102_VID, CP2102_PID = 0x10C4, 0xEA60
+LIDAR_USB_LOCATION = '1-2.4'       # limo2: locked in /etc/udev/rules.d/ydlidar.rules (2026-10-06)
+BAUD = 115200
+DEFAULT_SECS = 2.0
+DEFAULT_DUTY = 80
+MAX_SECS = 10.0                    # must match MAX_MOVE_MS in the firmware
+READY_TIMEOUT_S = 4.0              # opening the port resets the ESP32; wait for its banner
+
+
+class JackError(RuntimeError):
+    pass
+
+
+def candidate_ports():
+    """All CP2102 serial ports as (device, usb_location)."""
+    return [(p.device, (p.location or '').split(':')[0])
+            for p in list_ports.comports()
+            if p.vid == CP2102_VID and p.pid == CP2102_PID]
+
+
+def lidar_device():
+    return os.path.realpath('/dev/ydlidar') if os.path.exists('/dev/ydlidar') else None
+
+
+def find_port():
+    ports = [(d, loc) for d, loc in candidate_ports() if loc != LIDAR_USB_LOCATION]
+    if not ports:
+        raise JackError('no ESP32 found (no CP2102 outside the lidar socket '
+                        f'{LIDAR_USB_LOCATION}). Is it plugged in with a DATA cable?')
+    if len(ports) > 1:
+        raise JackError(f'several candidate ports {ports}; pass --port explicitly')
+    return ports[0][0]
+
+
+class Esp32Jack:
+    def __init__(self, port=None, baud=BAUD, verbose=False, invert=False):
+        self.port = port or find_port()
+        lid = lidar_device()
+        if lid and os.path.realpath(self.port) == lid:
+            raise JackError(f'{self.port} is the LIDAR (/dev/ydlidar) - refusing to open it')
+        self.verbose = verbose
+        self.invert = invert
+        self.ser = serial.Serial()
+        self.ser.port = self.port
+        self.ser.baudrate = baud
+        self.ser.timeout = 0.1
+        # DTR/RTS low so the board's auto-reset circuit is not held in reset/bootloader.
+        # Opening still reboots most ESP32 boards once - _wait_ready() handles that.
+        self.ser.dtr = False
+        self.ser.rts = False
+        self.ser.open()
+        self._wait_ready()
+
+    # -- plumbing ---------------------------------------------------------------
+    def _log(self, msg):
+        if self.verbose:
+            print(msg, file=sys.stderr)
+
+    def send(self, text):
+        self._log(f'>> {text}')
+        self.ser.write((text + '\n').encode())
+        self.ser.flush()
+
+    def readline(self, deadline=None):
+        while deadline is None or time.monotonic() < deadline:
+            raw = self.ser.readline()
+            if raw:
+                text = raw.decode(errors='replace').strip()
+                if text:
+                    self._log(f'<< {text}')
+                    return text
+            elif deadline is None:
+                return None
+        return None
+
+    def _expect(self, prefixes, timeout):
+        """Read lines until one starts with a prefix in `prefixes`; ERR raises."""
+        deadline = time.monotonic() + timeout
+        while True:
+            text = self.readline(deadline)
+            if text is None:
+                raise JackError(f'timeout waiting for {prefixes}')
+            if text.startswith('ERR'):
+                raise JackError(text)
+            if text.startswith(tuple(prefixes)):
+                return text
+
+    def _wait_ready(self):
+        try:
+            self._expect(['READY'], READY_TIMEOUT_S)
+        except JackError:
+            # No banner (board did not reset, or it was missed): ask directly.
+            self.ser.reset_input_buffer()
+            self.send('PING')
+            self._expect(['PONG'], 1.0)
+
+    def direction(self, d):
+        """Map a requested direction to the firmware side, honouring --invert."""
+        d = {'UP': 'CW', 'DOWN': 'CCW', 'ON': 'CW', 'OFF': 'CCW'}.get(d.upper(), d.upper())
+        if d not in ('CW', 'CCW'):
+            raise JackError(f'direction must be cw or ccw, got {d}')
+        if self.invert:
+            d = 'CCW' if d == 'CW' else 'CW'
+        return d
+
+    @staticmethod
+    def check(secs, duty):
+        if not 0 <= secs <= MAX_SECS:
+            raise JackError(f'secs must be 0..{MAX_SECS} (0 = until STOP)')
+        if not 1 <= duty <= 100:
+            raise JackError('duty must be 1..100')
+
+    # -- commands ---------------------------------------------------------------
+    def ping(self):
+        self.send('PING')
+        return self._expect(['PONG'], 1.0)
+
+    def status(self):
+        self.send('STATUS')
+        return self._expect(['STATUS'], 1.0)
+
+    def stop(self):
+        self.send('STOP')
+        return self._expect(['DONE', 'OK'], 1.0)
+
+    def move(self, direction, secs=DEFAULT_SECS, duty=DEFAULT_DUTY):
+        """Run the motor and block until the ESP32 reports DONE. secs=0: until STOP / 10 s cap."""
+        side = self.direction(direction)
+        self.check(secs, duty)
+        ms = int(round(secs * 1000))
+        self.ser.reset_input_buffer()
+        self.send(f'{side} {ms} {int(duty)}')
+        self._expect([f'OK {side}'], 1.0)
+        try:
+            return self._expect(['DONE'], (secs or MAX_SECS) + 2.0)
+        except BaseException:
+            # Lost the reply or Ctrl+C: make sure the motor is off before giving up.
+            try:
+                self.send('STOP')
+            finally:
+                raise
+
+    def cw(self, secs=DEFAULT_SECS, duty=DEFAULT_DUTY):
+        return self.move('CW', secs, duty)
+
+    def ccw(self, secs=DEFAULT_SECS, duty=DEFAULT_DUTY):
+        return self.move('CCW', secs, duty)
+
+    up, down = cw, ccw            # screw jack: CW raises, CCW lowers (swap with invert=True)
+
+    def close(self):
+        if self.ser.is_open:
+            try:
+                self.send('STOP')            # never leave the port with the motor running
+            except serial.SerialException:
+                pass
+            self.ser.close()
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *exc):
+        self.close()
+
+
+INTERACTIVE_HELP = """commands:
+  cw  <secs> [duty]   clockwise      (secs 0 = until stop, ESP32 caps at 10 s)
+  ccw <secs> [duty]   anticlockwise
+  up / down           same as cw / ccw
+  speed <duty>        change PWM % now (also while running)
+  stop                stop the motor immediately
+  status | ping | help | q"""
+
+
+def interactive(jack):
+    """Port stays open; a reader thread prints everything the ESP32 says."""
+    alive = True
+
+    def reader():
+        while alive and jack.ser.is_open:
+            try:
+                text = jack.readline()
+            except serial.SerialException:
+                print('!! serial link lost'); return
+            if text:
+                print(f'  esp32: {text}')
+
+    t = threading.Thread(target=reader, daemon=True)
+    t.start()
+    print(f'connected to {jack.port}' + ('  (CW/CCW inverted)' if jack.invert else ''))
+    print(INTERACTIVE_HELP)
+    try:
+        while True:
+            try:
+                words = input('jack> ').split()
+            except EOFError:
+                break
+            if not words:
+                continue
+            cmd = words[0].lower()
+            try:
+                if cmd in ('q', 'quit', 'exit'):
+                    break
+                if cmd == 'help':
+                    print(INTERACTIVE_HELP)
+                elif cmd in ('cw', 'ccw', 'up', 'down'):
+                    secs = float(words[1]) if len(words) > 1 else DEFAULT_SECS
+                    duty = int(words[2]) if len(words) > 2 else DEFAULT_DUTY
+                    jack.check(secs, duty)
+                    jack.send(f'{jack.direction(cmd)} {int(round(secs * 1000))} {duty}')
+                elif cmd == 'speed':
+                    duty = int(words[1])
+                    jack.check(0, duty)
+                    jack.send(f'SPEED {duty}')
+                elif cmd in ('stop', 'status', 'ping'):
+                    jack.send(cmd.upper())
+                else:
+                    print('unknown command - type help')
+            except (ValueError, IndexError):
+                print('bad arguments - type help')
+            except JackError as e:
+                print(f'rejected: {e}')
+    except KeyboardInterrupt:
+        print()
+    finally:
+        alive = False
+        print('stopping motor and closing port')
+
+
+def main():
+    ap = argparse.ArgumentParser(description='limo2 screw-jack motor over ESP32 serial')
+    ap.add_argument('cmd', choices=['cw', 'ccw', 'up', 'down', 'on', 'off', 'stop', 'status',
+                                    'ping', 'ports', 'interactive'])
+    ap.add_argument('--secs', type=float, default=DEFAULT_SECS,
+                    help=f'run time in s, 0 = until Ctrl+C (default {DEFAULT_SECS}, max {MAX_SECS})')
+    ap.add_argument('--duty', type=int, default=DEFAULT_DUTY, help='PWM duty %% 1..100 (default 80)')
+    ap.add_argument('--invert', action='store_true', help='swap CW and CCW (motor wired reversed)')
+    ap.add_argument('--port', help='serial port (default: auto, never the lidar)')
+    ap.add_argument('-v', '--verbose', action='store_true', help='print serial traffic')
+    a = ap.parse_args()
+
+    if a.cmd == 'ports':
+        lid = lidar_device()
+        found = candidate_ports()
+        for dev, loc in found:
+            tag = 'LIDAR' if loc == LIDAR_USB_LOCATION or os.path.realpath(dev) == lid else 'esp32?'
+            print(f'{dev}  usb={loc}  {tag}')
+        if not found:
+            print('no CP2102 ports found')
+        return 0
+
+    try:
+        with Esp32Jack(a.port, verbose=a.verbose, invert=a.invert) as jack:
+            if a.cmd == 'interactive':
+                interactive(jack)
+            elif a.cmd in ('cw', 'ccw', 'up', 'down', 'on', 'off'):
+                print(jack.move(a.cmd, a.secs, a.duty))
+            elif a.cmd == 'stop':
+                print(jack.stop())
+            elif a.cmd == 'status':
+                print(jack.status())
+            else:
+                print(jack.ping())
+    except KeyboardInterrupt:
+        print('\ninterrupted - STOP sent')
+        return 130
+    except (JackError, serial.SerialException) as e:
+        print(f'ERROR: {e}', file=sys.stderr)
+        return 1
+    return 0
+
+
+if __name__ == '__main__':
+    sys.exit(main())

@@ -1,0 +1,139 @@
+#!/usr/bin/env python3
+"""jack_rezero.py - bring the screw jack back to a known position by hand, then record it.
+
+2026-10-07. For when the saved state is UNKNOWN (interrupted move, power loss, manual
+driving) and the jack sits somewhere in the middle. Moves ONLY in short jog pulses - a
+full 3.5 s / 3.3 s sequence from the middle drives the screw into its end stop.
+
+    ./jack_rezero.py                 # on limo2, in a terminal (ssh -t ...)
+    stop jack_server first: it owns the ESP32 (this tool says so if it is running)
+
+Keys
+    w / Up arrow     jog UP   (CW)  one pulse
+    s / Down arrow   jog DOWN (CCW) one pulse
+    ] / [            pulse length +/- 0.1 s   (0.1 .. 1.0 s, default 0.2 s)
+    + / -            PWM +/- 5 %              (20 .. 60 %, default 40 %)
+    z                jack is FULLY DOWN now  -> saved state 0  (asks y/n)
+    u                jack is FULLY UP now    -> saved state 1  (asks y/n)
+    q / Ctrl+C       quit (state stays UNKNOWN unless you pressed z or u)
+
+The net jog time is shown as a rough guide only (up and down speeds differ under load).
+Watch the jack, not the numbers.
+"""
+
+import os
+import select
+import sys
+import termios
+import tty
+
+import serial
+
+from jack_serial import Esp32Jack, JackError, mark_manual
+import jack_state as js
+
+PULSE_MIN, PULSE_MAX, PULSE_STEP, PULSE_DEFAULT = 0.1, 1.0, 0.1, 0.2
+DUTY_MIN, DUTY_MAX, DUTY_STEP, DUTY_DEFAULT = 20, 60, 5, 40
+
+
+def read_key(fd):
+    ch = os.read(fd, 1).decode(errors='ignore')
+    if ch == '\x1b' and select.select([fd], [], [], 0.02)[0]:
+        return {'[A': 'UP', '[B': 'DOWN'}.get(os.read(fd, 2).decode(errors='ignore'), '')
+    return ch
+
+
+def confirm(fd, question):
+    sys.stdout.write(f'\r\x1b[2K  {question} [y/N] ')
+    sys.stdout.flush()
+    ans = os.read(fd, 1).decode(errors='ignore').lower()
+    return ans == 'y'
+
+
+def main():
+    if not sys.stdin.isatty():
+        print('run this in a terminal (ssh -t ...)', file=sys.stderr)
+        return 1
+    lock = js.JackLock('jack_rezero')
+    try:
+        lock.acquire()
+    except js.JackBusy as e:
+        print(f'ERROR: {e}\n  e.g. stop the server first:  pkill -INT -f "[j]ack_server.py"', file=sys.stderr)
+        return 1
+    js.recover('jack_rezero')
+    start_state = js.read_state()
+    print(f'saved jack state: {start_state}')
+    print('connecting to the ESP32 (it reboots when the port opens)...')
+    try:
+        jack = Esp32Jack()
+    except (JackError, serial.SerialException) as e:
+        lock.release()
+        print(f'ERROR: {e}', file=sys.stderr)
+        return 1
+    manual = mark_manual(jack, 'jack_rezero')  # first jog -> UNKNOWN until z / u
+    js.log('REZERO start', state=start_state, src='jack_rezero')
+    print(__doc__.split('Keys')[1].split('The net')[0])
+
+    pulse, duty, net = PULSE_DEFAULT, DUTY_DEFAULT, 0.0
+    last = ''
+    fd = sys.stdin.fileno()
+    saved = termios.tcgetattr(fd)
+
+    def show():
+        sys.stdout.write(f'\r\x1b[2K  pulse {pulse:.1f}s  PWM {duty}%  net jog {net:+.1f}s '
+                         f'(+ = up)  state {js.read_state()}  {last}')
+        sys.stdout.flush()
+
+    try:
+        tty.setcbreak(fd)
+        show()
+        while True:
+            k = read_key(fd)
+            if k in ('q', 'Q'):
+                break
+            if k in ('w', 'W', 'UP', 's', 'S', 'DOWN'):
+                up = k in ('w', 'W', 'UP')
+                try:
+                    reply = jack.move('CW' if up else 'CCW', pulse, duty)
+                    net += pulse if up else -pulse
+                    last = reply
+                    js.log('REZERO jog', dir='UP' if up else 'DOWN', secs=pulse, duty=duty,
+                           net=f'{net:+.1f}s', src='jack_rezero')
+                except JackError as e:
+                    last = f'ERROR {e}'
+            elif k == ']':
+                pulse = min(PULSE_MAX, round(pulse + PULSE_STEP, 1))
+            elif k == '[':
+                pulse = max(PULSE_MIN, round(pulse - PULSE_STEP, 1))
+            elif k in ('+', '='):
+                duty = min(DUTY_MAX, duty + DUTY_STEP)
+            elif k in ('-', '_'):
+                duty = max(DUTY_MIN, duty - DUTY_STEP)
+            elif k in ('z', 'Z', 'u', 'U'):
+                value, name = (js.DOWN, 'FULLY DOWN') if k in ('z', 'Z') else (js.UP, 'FULLY UP')
+                if confirm(fd, f'Is the jack {name} right now (you can see it)?'):
+                    old = js.read_state()
+                    js.write_state(value)
+                    js.log('SET_STATE', state=f'{old}->{value}', src='jack_rezero',
+                           user=os.environ.get('USER', '?'), note=f'rezero: {name}, net jog {net:+.1f}s')
+                    last = f'saved state -> {value} ({name})'
+                    manual[0] = False         # any further jog makes it UNKNOWN again
+                else:
+                    last = 'not saved'
+            show()
+    except KeyboardInterrupt:
+        pass
+    finally:
+        termios.tcsetattr(fd, termios.TCSADRAIN, saved)
+        jack.close()                            # sends STOP
+        js.log('REZERO end', state=js.read_state(), src='jack_rezero', net=f'{net:+.1f}s')
+        lock.release()
+        print(f'\nmotor stopped. saved jack state: {js.read_state()}')
+        if js.read_state() not in (js.DOWN, js.UP):
+            print('state is not 0/1 - automatic moves stay blocked until you set it (z/u here, '
+                  'or jack_ctl.py set-state)')
+    return 0
+
+
+if __name__ == '__main__':
+    sys.exit(main())

@@ -1,0 +1,24 @@
+ydlidar_ros2_driver_node:
+  ros__parameters:
+    # YDLidar T-mini Pro (ToF) — mounted on Limo 2, front 180 deg exposed
+    port: /dev/ttyUSB0
+    frame_id: limo2_laser_frame
+    ignore_array: ""
+    baudrate: 230400
+    lidar_type: 0
+    device_type: 0
+    sample_rate: 4
+    abnormal_check_count: 4
+    fixed_resolution: true
+    reversion: true
+    inverted: true
+    auto_reconnect: true
+    isSingleChannel: false
+    intensity: false
+    support_motor_dtr: false
+    angle_max: 90.0
+    angle_min: -90.0
+    range_max: 12.0
+    range_min: 0.05
+    frequency: 10.0
+    invalid_range_is_inf: false

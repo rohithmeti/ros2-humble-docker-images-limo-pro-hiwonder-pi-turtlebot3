@@ -1,0 +1,22 @@
+# pallet_finder parameters - limo2 shelf (two-legged inverted U), measured 2026-10-14.
+/**:
+  ros__parameters:
+    tag_left_id: 0             # 2026-11-25: new tags, 0 on the LEFT leg (was 23 / 22)
+    tag_right_id: 1            # 2026-11-25: new tags, 1 on the RIGHT leg (was 22 / 23)
+    tag_spacing: 0.447         # 2026-12-13: 0.436 was measured with tag_size 0.039; x 40/39 for the 40 mm tags
+    tag_size: 0.040            # 2026-12-13: new tags 40 mm black square (pixel estimate); must match bringup tag_size
+    spacing_tolerance: 0.03    # reject frames whose measured spacing is off by more than this
+    drive_in_depth: 0.020      # 2026-12-14: user: 4 cm less than the 0.060 that tipped the shelf -> 0.020 (0.010 set on 12-13 was never run); same in all 3 files
+                               # 2-3 cm short on 2026-10-14 run 2 -> 0.060
+    lateral_offset: -0.015     # 2026-11-25: 0.015 docked 3 cm too far LEFT (tags 0/1) -> -0.015. + = target shifted LEFT.
+                               # wheels +-0.115, motor tip -0.205 -> footprint middle 0.045 right of centre,
+                               # so the robot centre stops 0.045 left of the gap centre (3.5 cm each side).
+    fixed_frame: limo2_odom
+    base_frame: limo2_base_footprint
+    publish_rate: 20.0
+    max_tag_age: 0.6           # s; 0.3 fluttered TRACKING/BLIND_HOLD when backlit tag 0 decoded at ~3 Hz (2026-11-25)
+    blind_max_travel: 0.55     # m of robot travel allowed on the held pose (blind stretch is ~0.43 m)
+    blind_max_time: 30.0       # s; held pose is dropped after this even if the robot did not move
+    min_consistent: 5          # two-tag frames needed before a pose is published at all
+    filter_alpha: 0.1          # 0.3 made the target jump 2-3 cm (weaving on run 2); exponential filter weight of a new measurement (1.0 = no filter)
+    reset_jump: 0.15           # m; a measurement this far from the estimate restarts the estimate

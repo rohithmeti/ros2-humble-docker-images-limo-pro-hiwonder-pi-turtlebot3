@@ -1,0 +1,19 @@
+# shelf_undock - straight-line reverse out from between the shelf legs after drop (2026-11-25)
+/**:
+  ros__parameters:
+    fixed_frame: limo2_odom
+    base_frame: limo2_base_footprint
+    distance: 0.65             # m straight reverse (clears 39 cm shelf legs cleanly back onto Nav2 lane)
+    inside_dist: 0.40          # m tight steering limit while robot/motor is still between the legs
+    v_max: 0.06
+    v_min: 0.03
+    slow_zone: 0.12
+    stop_tolerance: 0.005
+    kp: 1.5
+    lookahead: 0.25
+    w_max_inside: 0.08
+    w_max: 0.15
+    max_lateral_drift: 0.025
+    require_jack_down: true
+    jack_state_file: /home/agilex/esp32_jack/jack_state
+    timeout: 35.0

@@ -1,0 +1,15 @@
+ESP32: STATUS IDLE duty=80 jack=LOWERED remaining_ms=0 top=0 bot=1
+saved state synced from switches: 0
+cycle 1 UP   -> state 1 in 4.47 s | switches top=1 bot=0
+cycle 1 DOWN -> state 0 in 3.95 s | switches top=0 bot=1
+cycle 2 UP   -> state 1 in 4.25 s | switches top=1 bot=0
+cycle 2 DOWN -> state 0 in 3.84 s | switches top=0 bot=1
+cycle 3 UP   -> state 1 in 4.15 s | switches top=1 bot=0
+cycle 3 DOWN -> state 0 in 3.85 s | switches top=0 bot=1
+cycle 4 UP   -> state 1 in 4.14 s | switches top=1 bot=0
+cycle 4 DOWN -> state 0 in 3.81 s | switches top=0 bot=1
+cycle 5 UP   -> state 1 in 4.21 s | switches top=1 bot=0
+cycle 5 DOWN -> state 0 in 3.84 s | switches top=0 bot=1
+UP   n=5 min 4.14 max 4.47 mean 4.24 s
+DOWN n=5 min 3.81 max 3.95 mean 3.86 s
+ALL OK, final state 0

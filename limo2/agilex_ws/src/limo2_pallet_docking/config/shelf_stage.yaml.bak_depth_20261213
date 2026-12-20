@@ -1,0 +1,22 @@
+# shelf_stage - first values (2026-10-14). The geometry params MUST match pallet_finder.yaml.
+/**:
+  ros__parameters:
+    staging_dist: 0.68         # robot centre -> target along the shelf axis (runs 2-7 started at 0.65-0.71)
+    w_max: 0.30                # rad/s in-place rotation (camera blur / skid)
+    w_min: 0.12                # rad/s - raise if the Limo does not rotate (skid friction)
+    v_max: 0.08
+    v_rev_max: 0.08            # lidar faces forward: reverse only short and slow
+    settle_time: 1.8           # s standstill before every measurement (evening 18 fps camera lag ~0.7 s + filter)
+    min_leg_clearance: 0.35    # no in-place rotation closer than this to a leg (swing radius ~0.26 m)
+    tag_left_id: 0             # must match pallet_finder.yaml (2026-11-25 new tags: 0 left, 1 right)
+    tag_right_id: 1
+    tag_spacing: 0.447         # 2026-12-13: 0.436 was measured with tag_size 0.039; x 40/39 for the 40 mm tags
+    drive_in_depth: 0.060
+    lateral_offset: -0.015     # 2026-11-25: was 0.015 (3 cm left); must match pallet_finder.yaml
+    dock_start_yaw_deg: 3.0    # 8.0 let a 4.4 deg hand-over through -> entry-gate abort (2026-11-16); heading is refined to <= 2 deg first
+    dock_start_lateral: 0.05
+    skip_lateral: 0.06         # docking_pid handles ~5-7 cm lateral by itself (runs 5, 2)
+    min_stage_move: 0.10       # shorter staging moves: only rotate onto the shelf axis
+    relock_timeout: 15.0       # s after the finder reset (its filter needs a few s from a fresh start)
+    relock_max_dyaw_deg: 1.2   # standstill yaw jitter of the fine estimate is ~0.5-0.7 deg (0.7 was too tight)
+    relock_max_dpos: 0.01

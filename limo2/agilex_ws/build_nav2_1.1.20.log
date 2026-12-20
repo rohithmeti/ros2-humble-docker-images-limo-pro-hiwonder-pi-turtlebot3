@@ -1,0 +1,182 @@
+[1.080s] WARNING:colcon.colcon_core.package_selection:ignoring unknown package 'teb_local_planner' in --packages-skip
+[1.354s] WARNING:colcon.colcon_core.package_selection:Some selected packages are already built in one or more underlay workspaces:
+	'nav2_bringup' is in: /opt/ros/humble
+	'nav2_msgs' is in: /home/agilex/agilex_ws/install/nav2_msgs, /opt/ros/humble
+	'nav2_map_server' is in: /home/agilex/agilex_ws/install/nav2_map_server, /opt/ros/humble
+If a package in a merged underlay workspace is overridden and it installs headers, then all packages in the overlay must sort their include directories by workspace order. Failure to do so may result in build failures or undefined behavior at run time.
+If the overridden package is used by another package in any underlay, then the overriding package in the overlay must be API and ABI compatible or undefined behavior at run time may occur.
+
+If you understand the risks and want to override a package anyways, add the following to the command line:
+	--allow-overriding nav2_bringup nav2_map_server nav2_msgs
+
+This may be promoted to an error in a future release of colcon-override-check.
+Starting >>> nav2_common
+Starting >>> mycobot_description
+Finished <<< nav2_common [1.27s]
+Starting >>> nav2_msgs
+Finished <<< nav2_msgs [1.83s]
+Starting >>> nav2_util
+Finished <<< mycobot_description [3.14s]
+Starting >>> nav2_voxel_grid
+Finished <<< nav2_voxel_grid [0.47s]
+Starting >>> mycobot_interfaces
+Finished <<< nav2_util [0.95s]
+Starting >>> nav2_lifecycle_manager
+Finished <<< nav2_lifecycle_manager [0.53s]
+Starting >>> nav2_map_server
+Finished <<< mycobot_interfaces [1.59s]
+Starting >>> nav_2d_msgs
+Finished <<< nav2_map_server [0.88s]
+Starting >>> nav2_costmap_2d
+Finished <<< nav_2d_msgs [1.54s]
+Starting >>> mycobot_communication
+Finished <<< nav2_costmap_2d [2.20s]
+Starting >>> nav2_core
+Finished <<< nav2_core [0.31s]
+Starting >>> nav_2d_utils
+Finished <<< nav_2d_utils [0.61s]
+Starting >>> dwb_msgs
+Finished <<< mycobot_communication [3.00s]
+Starting >>> mypalletizer_interfaces
+Finished <<< dwb_msgs [1.99s]
+Starting >>> dwb_core
+Finished <<< dwb_core [0.61s]
+Starting >>> nav2_behavior_tree
+Finished <<< mypalletizer_interfaces [1.62s]
+Starting >>> costmap_queue
+Finished <<< costmap_queue [0.56s]
+Starting >>> nav2_controller
+Finished <<< nav2_controller [0.87s]
+Starting >>> mypalletizer_communication
+Finished <<< mypalletizer_communication [3.03s]
+Starting >>> nav2_regulated_pure_pursuit_controller
+Finished <<< nav2_behavior_tree [4.89s]
+Starting >>> dwb_critics
+Finished <<< nav2_regulated_pure_pursuit_controller [0.58s]
+Starting >>> dwb_plugins
+Finished <<< dwb_critics [0.76s]
+Starting >>> costmap_converter_msgs
+Finished <<< dwb_plugins [0.67s]
+Starting >>> limo_msgs
+Finished <<< costmap_converter_msgs [1.50s]
+Starting >>> mecharm_communication
+Finished <<< limo_msgs [2.26s]
+Starting >>> nav2_simple_commander
+Finished <<< mecharm_communication [3.03s]
+Starting >>> nav2_amcl
+Finished <<< nav2_amcl [0.62s]
+Starting >>> nav2_velocity_smoother
+Finished <<< nav2_simple_commander [2.97s]
+Starting >>> nav2_rviz_plugins
+Finished <<< nav2_velocity_smoother [0.52s]
+Starting >>> nav2_collision_monitor
+Finished <<< nav2_rviz_plugins [0.55s]
+Starting >>> nav2_behaviors
+Finished <<< nav2_collision_monitor [0.70s]
+Starting >>> nav2_bt_navigator
+Finished <<< nav2_behaviors [0.77s]
+Starting >>> nav2_constrained_smoother
+Finished <<< nav2_bt_navigator [0.56s]
+Starting >>> nav2_mppi_controller
+Finished <<< nav2_constrained_smoother [0.54s]
+Starting >>> nav2_navfn_planner
+Finished <<< nav2_navfn_planner [0.55s]
+Starting >>> nav2_planner
+Finished <<< nav2_mppi_controller [1.10s]
+Starting >>> nav2_route
+Finished <<< nav2_planner [0.56s]
+Starting >>> nav2_smac_planner
+Finished <<< nav2_smac_planner [1.15s]
+Starting >>> nav2_smoother
+Finished <<< nav2_smoother [0.72s]
+Starting >>> nav2_theta_star_planner
+Finished <<< nav2_theta_star_planner [0.59s]
+Starting >>> nav2_waypoint_follower
+Finished <<< nav2_waypoint_follower [0.80s]
+Starting >>> nav2_rotation_shim_controller
+Finished <<< nav2_rotation_shim_controller [0.63s]
+Starting >>> nav2_dwb_controller
+Finished <<< nav2_dwb_controller [0.38s]
+Starting >>> orbbec_camera_msgs
+Finished <<< orbbec_camera_msgs [1.73s]
+Starting >>> limo_description
+Finished <<< limo_description [0.28s]
+Starting >>> limo_visions
+Finished <<< limo_visions [0.53s]
+Starting >>> mecharm_interfaces
+Finished <<< mecharm_interfaces [1.65s]
+Starting >>> orbbec_description
+Finished <<< orbbec_description [0.28s]
+Starting >>> rf2o_laser_odometry
+Finished <<< rf2o_laser_odometry [0.37s]
+Starting >>> tf_test
+Finished <<< tf_test [0.37s]
+Starting >>> voice_control
+/usr/lib/python3/dist-packages/setuptools/dist.py:723: UserWarning: Usage of dash-separated 'script-dir' will not be supported in future versions. Please use the underscore name 'script_dir' instead
+  warnings.warn(
+/usr/lib/python3/dist-packages/setuptools/dist.py:723: UserWarning: Usage of dash-separated 'install-scripts' will not be supported in future versions. Please use the underscore name 'install_scripts' instead
+  warnings.warn(
+--- stderr: voice_control
+/usr/lib/python3/dist-packages/setuptools/dist.py:723: UserWarning: Usage of dash-separated 'script-dir' will not be supported in future versions. Please use the underscore name 'script_dir' instead
+  warnings.warn(
+---
+Finished <<< voice_control [3.04s]
+Starting >>> ydlidar_ros2_driver
+Finished <<< ydlidar_ros2_driver [0.37s]
+Starting >>> ydlidar_sdk
+Finished <<< ydlidar_sdk [0.64s]
+Starting >>> limo_base
+Finished <<< limo_base [0.38s]
+Starting >>> limo_bringup
+Finished <<< limo_bringup [0.30s]
+Starting >>> orbbec_camera
+Finished <<< orbbec_camera [0.70s]
+Starting >>> teb_msgs
+Finished <<< teb_msgs [1.65s]
+Starting >>> mecharm
+Finished <<< mecharm [3.05s]
+Starting >>> mecharm_pi
+Finished <<< mecharm_pi [3.06s]
+Starting >>> myarm_300
+Finished <<< myarm_300 [3.13s]
+Starting >>> myarm_c650
+Finished <<< myarm_c650 [3.06s]
+Starting >>> myarm_m750
+Finished <<< myarm_m750 [3.10s]
+Starting >>> mybuddy
+Finished <<< mybuddy [3.16s]
+Starting >>> mycobot_280
+Finished <<< mycobot_280 [3.18s]
+Starting >>> mycobot_280_x3pi
+Finished <<< mycobot_280_x3pi [3.18s]
+Starting >>> mycobot_280jn
+Finished <<< mycobot_280jn [3.17s]
+Starting >>> mycobot_280pi
+Finished <<< mycobot_280pi [3.17s]
+Starting >>> mycobot_320
+Finished <<< mycobot_320 [3.20s]
+Starting >>> mycobot_320pi
+Finished <<< mycobot_320pi [3.18s]
+Starting >>> mycobot_600
+Finished <<< mycobot_600 [3.19s]
+Starting >>> mycobot_630
+Finished <<< mycobot_630 [3.15s]
+Starting >>> mypalletizer_260
+Finished <<< mypalletizer_260 [3.17s]
+Starting >>> mypalletizer_260_pi
+Finished <<< mypalletizer_260_pi [3.16s]
+Starting >>> ultraarm
+Finished <<< ultraarm [3.19s]
+Starting >>> costmap_converter
+Finished <<< costmap_converter [0.57s]
+Starting >>> nav2_graceful_controller
+Finished <<< nav2_graceful_controller [0.62s]
+[Processing: nav2_route]
+Finished <<< nav2_route [2min 1s]
+Starting >>> navigation2
+Finished <<< navigation2 [2.96s]
+Starting >>> nav2_bringup
+Finished <<< nav2_bringup [3.77s]
+
+Summary: 79 packages finished [2min 33s]
+  1 package had stderr output: voice_control

@@ -1,0 +1,239 @@
+#!/usr/bin/env python3
+"""pallet_finder - shelf leg AprilTags -> docking target pose for limo2.
+
+Input : /<ns>/tag_detections (isaac_ros_apriltag_interfaces/AprilTagDetectionArray), poses in the
+        camera optical frame; TF <fixed_frame> <- camera and <fixed_frame> <- <base_frame>.
+Output: /<ns>/detected_dock_pose (geometry_msgs/PoseStamped, frame <fixed_frame>):
+          position = midpoint of the two leg tags, pushed drive_in_depth into the shelf
+                     (+ lateral_offset along the leg line),
+          x-axis   = drive-in direction (perpendicular to the leg line, into the shelf).
+        /<ns>/pallet_finder/status (std_msgs/String, JSON): mode, spacing, target in the robot frame.
+
+Why it holds the pose ("BLIND_HOLD"): the camera loses both tags once it is ~0.31 m from the leg
+line, but the robot must drive ~0.43 m further. The estimate is kept fixed in the odom frame and
+re-published with a fresh stamp until the robot has travelled blind_max_travel or blind_max_time
+has passed. Only the leg-line geometry from BOTH tag positions sets the yaw - single-tag
+orientation from the detector is unreliable at this tag size (seen up to 13 deg off when square-on).
+"""
+import collections
+import json
+import math
+import time
+
+import rclpy
+from rclpy.node import Node
+from rclpy.duration import Duration
+from rclpy.time import Time
+from geometry_msgs.msg import PoseStamped
+from std_msgs.msg import String
+from tf2_ros import Buffer, TransformListener, TransformException
+from isaac_ros_apriltag_interfaces.msg import AprilTagDetectionArray
+
+
+def _transform_point(tf, p):
+    """Apply a geometry_msgs/TransformStamped to an (x, y, z) point."""
+    t, q = tf.transform.translation, tf.transform.rotation
+    x, y, z = p
+    # v' = q v q*  (expanded rotation)
+    ix = q.w * x + q.y * z - q.z * y
+    iy = q.w * y + q.z * x - q.x * z
+    iz = q.w * z + q.x * y - q.y * x
+    iw = -q.x * x - q.y * y - q.z * z
+    rx = ix * q.w + iw * -q.x + iy * -q.z - iz * -q.y
+    ry = iy * q.w + iw * -q.y + iz * -q.x - ix * -q.z
+    rz = iz * q.w + iw * -q.z + ix * -q.y - iy * -q.x
+    return (rx + t.x, ry + t.y, rz + t.z)
+
+
+def _yaw_of(tf):
+    q = tf.transform.rotation
+    return math.atan2(2 * (q.w * q.z + q.x * q.y), 1 - 2 * (q.y * q.y + q.z * q.z))
+
+
+def _wrap(a):
+    return (a + math.pi) % (2 * math.pi) - math.pi
+
+
+class PalletFinder(Node):
+    def __init__(self):
+        super().__init__('pallet_finder')
+        p = {
+            'tag_left_id': 22, 'tag_right_id': 23, 'tag_spacing': 0.40, 'spacing_tolerance': 0.03,
+            'drive_in_depth': 0.035, 'lateral_offset': 0.0,
+            'fixed_frame': 'limo2_odom', 'base_frame': 'limo2_base_footprint',
+            'publish_rate': 20.0, 'max_tag_age': 0.3, 'blind_max_travel': 0.55, 'blind_max_time': 30.0,
+            'min_consistent': 5, 'filter_alpha': 0.3, 'reset_jump': 0.15,
+        }
+        for k, v in p.items():
+            self.declare_parameter(k, v)
+        self.c = {k: self.get_parameter(k).value for k in p}
+
+        self.tf = Buffer(cache_time=Duration(seconds=10.0))
+        # own thread: lookup_transform() with a timeout inside on_tags() would otherwise block the
+        # single-threaded executor that also feeds /tf, so the buffer falls behind (seen 2026-10-14).
+        self.tf_listener = TransformListener(self.tf, self, spin_thread=True)
+
+        self.est = None            # (x, y, yaw) of the target in fixed_frame
+        self.leg_dir = None        # unit vector right->left leg in fixed_frame (for one-tag frames)
+        self.consistent = 0
+        self.last_seen = None      # monotonic time of the last accepted measurement
+        self.seen_at = None        # robot (x, y) in fixed_frame at that moment
+        self.last_spacing = None
+        self.last_ntags = 0
+        self.rejects = 0
+        self.tf_age = None
+        self.dropped = 0           # tag messages whose transform never became available
+        self.tag_lag = None        # s between image capture and processing (last message)
+        # Tag messages are only queued in the callback and processed in on_timer() once TF has
+        # data for their stamp: never block a callback waiting for TF (2026-10-14: blocking
+        # lookups starved the executor and the TF buffer ran 1-2 s behind).
+        self.pending = collections.deque(maxlen=20)
+
+        self.pub = self.create_publisher(PoseStamped, 'detected_dock_pose', 10)
+        self.pub_status = self.create_publisher(String, 'pallet_finder/status', 10)
+        self.create_subscription(AprilTagDetectionArray, 'tag_detections', self.pending.append, 10)
+        self.create_timer(1.0 / self.c['publish_rate'], self.on_timer)
+        self.get_logger().info(
+            'pallet_finder up: tags L%d R%d spacing %.3f depth %.3f frame %s'
+            % (self.c['tag_left_id'], self.c['tag_right_id'], self.c['tag_spacing'],
+               self.c['drive_in_depth'], self.c['fixed_frame']))
+
+    # ---------------------------------------------------------------- measurements
+    def _drain(self):
+        """Process queued tag messages, oldest first, as soon as TF covers their stamp."""
+        now = self.get_clock().now()
+        while self.pending:
+            msg = self.pending[0]
+            stamp = Time.from_msg(msg.header.stamp)
+            age = (now - stamp).nanoseconds * 1e-9
+            if self.tf.can_transform(self.c['fixed_frame'], msg.header.frame_id, stamp):
+                self.pending.popleft()
+                self.tag_lag = age
+                tf = self.tf.lookup_transform(self.c['fixed_frame'], msg.header.frame_id, stamp)
+                self.on_tags(msg, tf)
+            elif age > 1.5:
+                self.pending.popleft()
+                self.dropped += 1
+                self.get_logger().warn('dropped a tag message %.2f s old: no TF %s <- %s for its stamp'
+                                       % (age, self.c['fixed_frame'], msg.header.frame_id),
+                                       throttle_duration_sec=2.0)
+            else:
+                break                          # newer messages are newer still - wait for TF
+
+    def on_tags(self, msg, tf):
+        tags = {d.id: d.pose.pose.pose.position for d in msg.detections}
+        L, R = tags.get(self.c['tag_left_id']), tags.get(self.c['tag_right_id'])
+        if L is None and R is None:
+            return
+        Lw = _transform_point(tf, (L.x, L.y, L.z)) if L is not None else None
+        Rw = _transform_point(tf, (R.x, R.y, R.z)) if R is not None else None
+        half = self.c['tag_spacing'] / 2.0
+
+        if Lw and Rw:
+            dx, dy = Lw[0] - Rw[0], Lw[1] - Rw[1]
+            spacing = math.hypot(dx, dy)
+            self.last_spacing = spacing
+            if abs(spacing - self.c['tag_spacing']) > self.c['spacing_tolerance']:
+                self.rejects += 1
+                self.get_logger().warn('rejected: tag spacing %.3f m (expected %.3f)'
+                                       % (spacing, self.c['tag_spacing']), throttle_duration_sec=2.0)
+                return
+            u = (dx / spacing, dy / spacing)
+            mid = ((Lw[0] + Rw[0]) / 2.0, (Lw[1] + Rw[1]) / 2.0)
+            self.leg_dir = u
+            self.consistent += 1
+            ntags = 2
+        elif self.leg_dir is not None and self.est is not None:
+            # one tag: take the leg direction from the current estimate, spacing from config
+            u = self.leg_dir
+            mid = (Lw[0] - half * u[0], Lw[1] - half * u[1]) if Lw else (Rw[0] + half * u[0], Rw[1] + half * u[1])
+            ntags = 1
+        else:
+            return
+
+        n = (u[1], -u[0])                     # leg line normal pointing INTO the shelf
+        d, lo = self.c['drive_in_depth'], self.c['lateral_offset']
+        meas = (mid[0] + d * n[0] + lo * u[0], mid[1] + d * n[1] + lo * u[1], math.atan2(n[1], n[0]))
+
+        if self.est is None or math.hypot(meas[0] - self.est[0], meas[1] - self.est[1]) > self.c['reset_jump']:
+            if self.est is not None:
+                self.get_logger().info('estimate reset (jump > %.2f m)' % self.c['reset_jump'])
+            if ntags < 2:
+                return
+            self.est = meas
+            self.consistent = 1
+        else:
+            a = self.c['filter_alpha']
+            self.est = (self.est[0] + a * (meas[0] - self.est[0]),
+                        self.est[1] + a * (meas[1] - self.est[1]),
+                        _wrap(self.est[2] + a * _wrap(meas[2] - self.est[2])))
+        self.last_ntags = ntags
+        self.last_seen = time.monotonic()
+        self.seen_at = self._robot_xy()
+
+    # ---------------------------------------------------------------- output
+    def _robot_xy(self):
+        try:
+            tf = self.tf.lookup_transform(self.c['fixed_frame'], self.c['base_frame'], Time())
+            self.tf_age = (self.get_clock().now() - Time.from_msg(tf.header.stamp)).nanoseconds * 1e-9
+            return (tf.transform.translation.x, tf.transform.translation.y, _yaw_of(tf))
+        except TransformException:
+            self.tf_age = None
+            return None
+
+    def on_timer(self):
+        self._drain()
+        now = time.monotonic()
+        robot = self._robot_xy()
+        mode, travel = 'NO_SHELF', None
+        if self.est is not None and self.consistent >= self.c['min_consistent'] and self.last_seen is not None:
+            age = now - self.last_seen
+            if age <= self.c['max_tag_age']:
+                mode = 'TRACKING'
+            else:
+                if robot is not None and self.seen_at is not None:
+                    travel = math.hypot(robot[0] - self.seen_at[0], robot[1] - self.seen_at[1])
+                if travel is not None and travel <= self.c['blind_max_travel'] and age <= self.c['blind_max_time']:
+                    mode = 'BLIND_HOLD'
+                else:
+                    mode = 'LOST'
+                    self.est, self.consistent, self.leg_dir = None, 0, None
+        elif self.est is not None:
+            mode = 'ACQUIRING'
+
+        st = {'mode': mode, 'tags': self.last_ntags, 'rejects': self.rejects, 'dropped': self.dropped,
+              'spacing': None if self.last_spacing is None else round(self.last_spacing, 3),
+              'tag_lag': None if self.tag_lag is None else round(self.tag_lag, 2),
+              'tf_age': None if self.tf_age is None else round(self.tf_age, 3)}
+        if mode in ('TRACKING', 'BLIND_HOLD'):
+            ps = PoseStamped()
+            ps.header.stamp = self.get_clock().now().to_msg()
+            ps.header.frame_id = self.c['fixed_frame']
+            ps.pose.position.x, ps.pose.position.y = self.est[0], self.est[1]
+            ps.pose.orientation.z = math.sin(self.est[2] / 2.0)
+            ps.pose.orientation.w = math.cos(self.est[2] / 2.0)
+            self.pub.publish(ps)
+            if robot is not None:
+                # target expressed in the robot frame: ahead / left / yaw error
+                dx, dy = self.est[0] - robot[0], self.est[1] - robot[1]
+                c, s = math.cos(robot[2]), math.sin(robot[2])
+                st.update({'ahead': round(c * dx + s * dy, 3), 'left': round(-s * dx + c * dy, 3),
+                           'yaw_deg': round(math.degrees(_wrap(self.est[2] - robot[2])), 1)})
+            if travel is not None:
+                st['blind_travel'] = round(travel, 3)
+        self.pub_status.publish(String(data=json.dumps(st)))
+
+
+def main():
+    rclpy.init()
+    node = PalletFinder()
+    try:
+        rclpy.spin(node)
+    except KeyboardInterrupt:
+        pass
+    node.destroy_node()
+    rclpy.try_shutdown()
+
+
+if __name__ == '__main__':
+    main()

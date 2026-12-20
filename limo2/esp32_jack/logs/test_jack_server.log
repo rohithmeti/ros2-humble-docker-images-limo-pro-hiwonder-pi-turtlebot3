@@ -1,0 +1,11 @@
+[INFO] [1791393043.629467097] [limo2_jack_server]: jack_state -> 0
+[INFO] [1791393043.631002625] [limo2_jack_server]: jack server up: /limo2/jack_up, /limo2/jack_down, /limo2/jack_state (saved state 0, ESP32 OK on /dev/ttyUSB1)
+[WARN] [1791393049.354319939] [limo2_jack_server]: ESP32 ping missed (1/3): timeout waiting for ['PONG']
+[WARN] [1791393054.355150267] [limo2_jack_server]: ESP32 ping missed (2/3): timeout waiting for ['PONG']
+[INFO] [1791393067.349971953] [limo2_jack_server]: jack_state -> MOVING_UP
+[WARN] [1791393067.895431674] [limo2_jack_server]: UP: UP failed: timeout waiting for ['OK CW'] - jack state now UNKNOWN
+[ERROR] [1791393067.896714218] [limo2_jack_server]: ESP32 link lost: UP failed: timeout waiting for ['OK CW'] - jack state now UNKNOWN
+[INFO] [1791393067.904138144] [limo2_jack_server]: jack_state -> OFFLINE
+[INFO] [1791393068.580807533] [limo2_jack_server]: jack_state -> UNKNOWN
+[WARN] [1791393079.897063810] [limo2_jack_server]: UP: jack state is UNKNOWN - refusing UP (check the jack, then jack_ctl.py set-state 0|1)
+[WARN] [1791393082.915999416] [limo2_jack_server]: DOWN: jack state is UNKNOWN - refusing DOWN (check the jack, then jack_ctl.py set-state 0|1)

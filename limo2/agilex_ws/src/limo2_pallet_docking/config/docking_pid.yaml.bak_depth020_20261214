@@ -1,0 +1,21 @@
+# docking_pid - first, conservative values (2026-10-14). Tune live with: ros2 param set /limo2/docking_pid kp 2.0
+/**:
+  ros__parameters:
+    v_max: 0.06              # m/s
+    v_min: 0.03              # m/s - raise if the Limo stalls at the end (motor deadband)
+    w_max: 0.35              # rad/s outside the shelf
+    w_max_inside: 0.10       # rad/s once the front is between the legs (only small corrections)
+    kp: 1.5
+    ki: 0.0
+    kd: 0.1
+    lookahead: 0.15          # m - shorter = corrects lateral error faster but more weaving
+    slow_zone: 0.15
+    stop_tolerance: 0.005
+    front_overhang: 0.16     # robot centre -> front bumper (Limo ~0.322 m long)
+    drive_in_depth: 0.010      # 2026-12-13: 0.060 was 4-5 cm too deep and tipped the shelf on lift (0.020 never went live) -> 0.010; same in all 3 files
+    entry_margin: 0.03
+    entry_max_lateral: 0.02  # 3.5 cm clearance per side
+    entry_max_yaw_deg: 4.0
+    start_min_dist: 0.25
+    start_max_dist: 0.90
+    timeout: 60.0

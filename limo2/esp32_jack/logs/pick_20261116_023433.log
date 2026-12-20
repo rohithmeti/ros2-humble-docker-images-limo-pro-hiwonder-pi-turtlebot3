@@ -1,0 +1,56 @@
+== 1/2 dock under the shelf
+== shelf_stage (dry_run=false)
+[INFO] [1794776678.299480288] [limo2.shelf_stage]: shelf_stage up (LIVE), log /tmp/stage_20261116_023438.csv
+[INFO] [1794776680.707092064] [limo2.shelf_stage]: coarse target: robot is s -0.914 e -0.022 psi +4.6 deg from it; coarse spacing 0.427; leg clearance 0.88 m
+[INFO] [1794776680.708645696] [limo2.shelf_stage]: plan: turn +1 deg, forward 0.235 m, turn to shelf axis (-4.6 deg from now)
+[INFO] [1794776688.245529184] [limo2.shelf_stage]: refine 1: fine yaw error +4.2 deg -> rotating in place
+[INFO] [1794776691.131703552] [limo2.shelf_stage]: refine 2: fine yaw error -3.4 deg -> rotating in place
+[INFO] [1794776693.930112064] [limo2.shelf_stage]: DONE: staged: fine target ahead 0.638 left -0.017 yaw +0.3 deg
+RESULT: DONE staged: fine target ahead 0.638 left -0.017 yaw +0.3 deg
+Exception in thread Thread-1 (run_func):
+Traceback (most recent call last):
+  File "/usr/lib/python3.10/threading.py", line 1016, in _bootstrap_inner
+    self.run()
+  File "/usr/lib/python3.10/threading.py", line 953, in run
+    self._target(*self._args, **self._kwargs)
+  File "/opt/ros/humble/lib/python3.10/site-packages/tf2_ros/transform_listener.py", line 95, in run_func
+    self.executor.spin()
+  File "/opt/ros/humble/local/lib/python3.10/dist-packages/rclpy/executors.py", line 294, in spin
+    self.spin_once()
+  File "/opt/ros/humble/local/lib/python3.10/dist-packages/rclpy/executors.py", line 751, in spin_once
+    self._spin_once_impl(timeout_sec)
+  File "/opt/ros/humble/local/lib/python3.10/dist-packages/rclpy/executors.py", line 740, in _spin_once_impl
+    handler, entity, node = self.wait_for_ready_callbacks(timeout_sec=timeout_sec)
+  File "/opt/ros/humble/local/lib/python3.10/dist-packages/rclpy/executors.py", line 723, in wait_for_ready_callbacks
+    return next(self._cb_iter)
+  File "/opt/ros/humble/local/lib/python3.10/dist-packages/rclpy/executors.py", line 624, in _wait_for_ready_callbacks
+    raise ExternalShutdownException()
+rclpy.executors.ExternalShutdownException
+== docking_pid (live)
+[INFO] [1794776695.934181856] [limo2.docking_pid]: docking_pid up: publishing on /limo2/cmd_vel (LIVE)  log /tmp/dock_20261116_023455.csv
+[INFO] [1794776695.938609504] [limo2.docking_pid]: start: s -0.639 e +0.025 psi -0.7 deg
+[INFO] [1794776702.340739648] [limo2.docking_pid]: entry gate passed: e +0.003 psi -2.0 deg
+[INFO] [1794776708.291242720] [limo2.docking_pid]: DONE: final s -0.004 m  e +0.001 m  psi -0.3 deg
+RESULT: DONE final s -0.004 m  e +0.001 m  psi -0.3 deg
+Exception in thread Thread-1 (run_func):
+Traceback (most recent call last):
+  File "/usr/lib/python3.10/threading.py", line 1016, in _bootstrap_inner
+    self.run()
+  File "/usr/lib/python3.10/threading.py", line 953, in run
+    self._target(*self._args, **self._kwargs)
+  File "/opt/ros/humble/lib/python3.10/site-packages/tf2_ros/transform_listener.py", line 95, in run_func
+    self.executor.spin()
+  File "/opt/ros/humble/local/lib/python3.10/dist-packages/rclpy/executors.py", line 294, in spin
+    self.spin_once()
+  File "/opt/ros/humble/local/lib/python3.10/dist-packages/rclpy/executors.py", line 751, in spin_once
+    self._spin_once_impl(timeout_sec)
+  File "/opt/ros/humble/local/lib/python3.10/dist-packages/rclpy/executors.py", line 740, in _spin_once_impl
+    handler, entity, node = self.wait_for_ready_callbacks(timeout_sec=timeout_sec)
+  File "/opt/ros/humble/local/lib/python3.10/dist-packages/rclpy/executors.py", line 723, in wait_for_ready_callbacks
+    return next(self._cb_iter)
+  File "/opt/ros/humble/local/lib/python3.10/dist-packages/rclpy/executors.py", line 624, in _wait_for_ready_callbacks
+    raise ExternalShutdownException()
+rclpy.executors.ExternalShutdownException
+== 2/2 raise the jack (lift the shelf)
+ERROR: UP: limit switch not reached within 5.5 s - check the jack and the switch; jack state now UNKNOWN
+== LIFT FAILED - jack state UNKNOWN. Check the jack before moving the robot.
