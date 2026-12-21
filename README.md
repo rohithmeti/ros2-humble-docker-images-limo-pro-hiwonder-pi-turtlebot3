@@ -1,4 +1,4 @@
-# ROS 2 Humble for real robots: Docker images and workspaces
+# ROS 2 Humble Docker images: AgileX Limo Pro, Hiwonder MentorPi and TurtleBot3
 
 Ready-to-run **ROS 2 Humble** Docker images and full workspaces for the **AgileX Limo Pro**, **Hiwonder MentorPi (mecanum)** and
 **TurtleBot3 Burger**. They come from five working robots that drive as one fleet.
